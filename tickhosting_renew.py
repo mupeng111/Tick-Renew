@@ -244,7 +244,7 @@ def locate_turnstile_checkbox(sb):
         return None
 
 
-def solve_turnstile(sb, max_attempts=2):
+def solve_turnstile(sb, max_attempts=3):
     if len(get_turnstile_token(sb)) > 20:
         print("✅ Turnstile Token 已就绪")
         return True
@@ -258,7 +258,7 @@ def solve_turnstile(sb, max_attempts=2):
         if not coords:
             print(f"⚠️ 第{attempt}次未找到 Turnstile 复选框")
             continue
-        time.sleep(0.5)
+        time.sleep(15)  # 静置等小组件完全渲染，降低验证失败率
         wx, wy, toolbar = get_window_offset(sb)
         print(f"🖱️ 第{attempt}/{max_attempts}次点击 Turnstile: ({coords['click_x']+wx}, {coords['click_y']+wy+toolbar})")
         xdotool_click(coords["click_x"] + wx, coords["click_y"] + wy + toolbar)
@@ -328,38 +328,62 @@ def main():
                     return
                 time.sleep(2)
                 st = parse_renewal_state(sb)
-            old_expires = st["expires_on"]
-            clicked = sb.execute_script(
-                """
-                return (function(){
-                  var b = Array.from(document.querySelectorAll('button, a'))
-                    .find(function(x){ return (x.innerText||'').indexOf('Renew Server') !== -1 && !x.disabled; });
-                  if (b) { b.click(); return true; }
-                  return false;
-                })();
-                """
-            )
-            if not clicked:
-                result, note = "Renew 按钮不可点击", f"btn_text={st['btn_text']}"
-                send_tg(result, expires, renewals, note)
-                return
-            print("▶️ 已点击 Renew Server，等待广告播放完成（约10秒，最长等90秒）...")
-            # 广告环节：等待到期时间变化确认续期生效
-            deadline = time.time() + 90
-            new_state = st
-            while time.time() < deadline:
-                time.sleep(5)
-                dismiss_overlays(sb)
-                new_state = parse_renewal_state(sb)
-                if new_state["expires_on"] and new_state["expires_on"] != old_expires:
+            # 循环续期：每轮 Turnstile -> Renew -> 等广告 -> 校验到期时间
+            successes = 0
+            last_note = ""
+            for round_no in range(1, 7):
+                st = parse_renewal_state(sb)
+                old_expires = st["expires_on"]
+                if st["btn_disabled"]:
+                    if not solve_turnstile(sb):
+                        last_note = f"第{round_no}轮 Turnstile 未通过"
+                        break
+                    time.sleep(2)
+                    st = parse_renewal_state(sb)
+                clicked = sb.execute_script(
+                    """
+                    return (function(){
+                      var b = Array.from(document.querySelectorAll('button, a'))
+                        .find(function(x){ return (x.innerText||'').indexOf('Renew Server') !== -1 && !x.disabled; });
+                      if (b) { b.click(); return true; }
+                      return false;
+                    })();
+                    """
+                )
+                if not clicked:
+                    last_note = f"第{round_no}轮 Renew 按钮不可点击 (btn_text={st['btn_text']})"
                     break
-            expires, renewals = new_state["expires_on"], new_state["renewals_today"]
-            if expires and expires != old_expires:
-                result = "续期成功 (+4h)"
-                note = f"到期时间 {old_expires} → {expires}"
+                print(f"▶️ 第{round_no}轮已点击 Renew Server，等待广告播放完成...")
+                deadline = time.time() + 90
+                new_state = st
+                while time.time() < deadline:
+                    time.sleep(5)
+                    dismiss_overlays(sb)
+                    new_state = parse_renewal_state(sb)
+                    if new_state["expires_on"] and new_state["expires_on"] != old_expires:
+                        break
+                expires, renewals = new_state["expires_on"], new_state["renewals_today"]
+                if expires and expires != old_expires:
+                    successes += 1
+                    last_note = f"第{round_no}轮 +4h: {old_expires} → {expires}"
+                    print(f"✅ {last_note}")
+                else:
+                    sb.save_screenshot(f"renew_unconfirmed_{round_no}.png")
+                    last_note = f"第{round_no}轮已点击但到期时间未变化，停止循环"
+                    print(f"⚠️ {last_note}")
+                    break
+                # 当日次数用完（x/6 且分子>=6）则停
+                m = re.match(r"(\d+)\s*/\s*(\d+)", renewals or "")
+                if m and int(m.group(1)) >= int(m.group(2)):
+                    last_note += "；当日续期次数已用完"
+                    break
+                # 已推到未来足够远（到期字符串含今天之后日期的粗判由下一轮状态决定），短歇后继续下一轮
+                time.sleep(10)
+            if successes:
+                result = f"续期成功 x{successes} (+{4*successes}h)"
+                note = last_note
             else:
-                sb.save_screenshot("renew_unconfirmed.png")
-                result, note = "已点击 Renew 但到期时间未变化", "广告可能未播完或续期未生效，见截图"
+                result, note = "续期未成功", last_note
             send_tg(result, expires, renewals, note)
         except Exception as e:
             try:
