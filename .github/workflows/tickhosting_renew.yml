@@ -1,0 +1,48 @@
+name: TickHosting-Renew
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 每 2 小时一轮（UTC）：脚本内按冷却/剩余次数判断是否真的续期
+    # 背景：该服 +4h/次、冷却约 60m、每日上限 6 次（00:00 UTC 重置）
+    - cron: '17 */2 * * *'
+
+jobs:
+  renew:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 📥 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 🐍 设置 Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.10'
+
+      - name: 🛠️ 安装系统依赖
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y google-chrome-stable xvfb x11-utils xdotool scrot
+
+      - name: 🐍 安装 Python 依赖
+        run: |
+          pip install seleniumbase
+          seleniumbase install uc_driver
+
+      - name: 🚀 运行续期脚本
+        env:
+          PYTHONIOENCODING: utf-8
+          TICK_ACCOUNT: ${{ secrets.TICK_ACCOUNT }}
+          TICK_SERVER_ID: '272b5157'
+          TICK_SERVER_NAME: 'renqi'
+          TG_BOT: ${{ secrets.TG_BOT }}
+        run: |
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" python tickhosting_renew.py
+
+      - name: 📸 上传截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-screenshots
+          path: "*.png"
