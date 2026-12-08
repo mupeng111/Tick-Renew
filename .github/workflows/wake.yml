@@ -1,0 +1,29 @@
+name: TickHosting-Wake
+
+on:
+  workflow_dispatch:
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 📥 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 🟢 设置 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 📦 安装依赖
+        working-directory: wake
+        run: npm install --no-audit --no-fund
+
+      - name: 🚀 登录唤醒休眠服务器
+        working-directory: wake
+        env:
+          MC_HOST: node-sg-free-01.tickhosting.com
+          MC_PORT: '50217'
+          MC_USERNAME: WakeRenqi
+        run: node wake-bot.mjs

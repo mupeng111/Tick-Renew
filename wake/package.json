@@ -1,0 +1,8 @@
+{
+  "name": "tickhosting-wake",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "minecraft-protocol": "^1.62.0"
+  }
+}
