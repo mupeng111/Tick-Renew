@@ -8,13 +8,21 @@ const PORT = parseInt(process.env.MC_PORT || '50217', 10);
 const USERNAME = process.env.MC_USERNAME || 'WakeRenqi';
 const STAY_MS = parseInt(process.env.STAY_MS || '600000', 10); // 登录成功后停留 10 分钟
 
-console.log(`▶️ 尝试登录 ${HOST}:${PORT} as ${USERNAME} (offline mode)`);
+const VERSION = process.env.MC_VERSION || '1.21.4';
+try {
+  const pong = await mc.ping({ host: HOST, port: PORT, version: VERSION });
+  console.log('🏓 状态 ping:', JSON.stringify(pong).slice(0, 600));
+} catch (e) {
+  console.log('🏓 状态 ping 失败:', e && e.message ? e.message : e);
+}
+
+console.log(`▶️ 尝试登录 ${HOST}:${PORT} as ${USERNAME} (offline mode, version=${VERSION})`);
 const client = mc.createClient({
   host: HOST,
   port: PORT,
   username: USERNAME,
   auth: 'offline',
-  version: false, // 自动协商版本
+  version: VERSION,
 });
 
 let done = false;
