@@ -272,6 +272,57 @@ def solve_turnstile(sb, max_attempts=3):
     return False
 
 
+
+def parse_next_renewal_minutes(state_text_next: str):
+    """NEXT RENEWAL AVAILABLE 为绝对时间字符串时，返回距今分钟数（解析失败返回 None）"""
+    if not state_text_next:
+        return None
+    for fmt in ("%Y年%m月%d日 %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S"):
+        try:
+            dt = datetime.datetime.strptime(state_text_next.strip(), fmt)
+            return (dt - datetime.datetime.now()).total_seconds() / 60.0
+        except Exception:
+            continue
+    return None
+
+
+def try_start_server(sb):
+    """续期后若服务器仍未 Running，尝试在 Console 页点 Start"""
+    try:
+        sb.open(SERVER_URL)
+        time.sleep(4)
+        dismiss_overlays(sb)
+        text = page_text(sb)
+        if "Running" in text or "Online" in text:
+            print("🟢 服务器已是 Running/Online")
+            return True
+        clicked = sb.execute_script(
+            """
+            return (function(){
+              var b = Array.from(document.querySelectorAll('button, a'))
+                .find(function(x){ var t=(x.innerText||'').trim(); return t === 'Start' && !x.disabled; });
+              if (b) { b.click(); return true; }
+              return false;
+            })();
+            """
+        )
+        if clicked:
+            print("▶️ 已点击 Start，等待启动...")
+            time.sleep(20)
+            text = page_text(sb)
+            ok = ("Running" in text or "Online" in text)
+            print("🟢 启动成功" if ok else "⚠️ 点了 Start 但状态未确认 Running，见截图")
+            if not ok:
+                sb.save_screenshot("start_unconfirmed.png")
+            return ok
+        print("⚠️ 未找到可点击的 Start 按钮")
+        sb.save_screenshot("no_start_btn.png")
+        return False
+    except Exception as e:
+        print(f"⚠️ Start 尝试异常: {e}")
+        return False
+
+
 def do_login(sb):
     sb.open(LOGIN_URL)
     time.sleep(3)
@@ -382,6 +433,11 @@ def main():
             if successes:
                 result = f"续期成功 x{successes} (+{4*successes}h)"
                 note = last_note
+                # 恢复节点：续期后确保服务器已启动
+                if try_start_server(sb):
+                    note += "；服务器已 Running"
+                else:
+                    note += "；服务器启动状态未确认，请看截图"
             else:
                 result, note = "续期未成功", last_note
             send_tg(result, expires, renewals, note)

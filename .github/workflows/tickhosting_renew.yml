@@ -1,10 +1,15 @@
 name: TickHosting-Renew
 
+concurrency:
+  group: tickhosting-renew
+  cancel-in-progress: false
+
 on:
   workflow_dispatch:
   schedule:
+    # 续期规则（官方 renewal-guide + 实页核实）：该服 +4h/次、冷却约 60m、每日上限 6 次、00:00 UTC 重置；
+    # Suspended 时可随时续、无冷却。每 2 小时一轮足够覆盖冷却节奏，脚本内循环续期并校验。
     # 每 2 小时一轮（UTC）：脚本内按冷却/剩余次数判断是否真的续期
-    # 背景：该服 +4h/次、冷却约 60m、每日上限 6 次（00:00 UTC 重置）
     - cron: '17 */2 * * *'
 
 jobs:
