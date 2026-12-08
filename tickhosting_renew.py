@@ -389,7 +389,7 @@ def main():
                     if not solve_turnstile(sb):
                         last_note = f"第{round_no}轮 Turnstile 未通过"
                         break
-                    time.sleep(2)
+                    # 实测：Turnstile token 几分钟内过期，通过后必须立刻点 Renew（曾因耽搁 8 分钟被服务端拒 Captcha verification failed）
                     st = parse_renewal_state(sb)
                 clicked = sb.execute_script(
                     """
@@ -404,7 +404,7 @@ def main():
                 if not clicked:
                     last_note = f"第{round_no}轮 Renew 按钮不可点击 (btn_text={st['btn_text']})"
                     break
-                print(f"▶️ 第{round_no}轮已点击 Renew Server，等待广告播放完成...")
+                print(f"▶️ 第{round_no}轮已点击 Renew Server，等待奖励广告完整播完（切勿提前关闭 rewarded 广告，曾因此续期失败）...")
                 deadline = time.time() + 90
                 new_state = st
                 while time.time() < deadline:

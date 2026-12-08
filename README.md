@@ -37,3 +37,9 @@ Console/Info 页 Server Renewal 卡片：Turnstile 验证（按钮此前 disable
 | Beauharnois | 同 Finland | | | | | 15d |
 
 从未 Start 过的服：Germany/Singapore 到期后 36h 删除（先 Start 一次即豁免）。
+
+## 实测记录（2026-12-08，用户 Chrome 环境）
+- 云端环境 Turnstile 12 次全败；用户本人 Chrome 中 Turnstile 多次自动/单点通过——**该站验证只信任真实浏览器环境**，Actions/云端需有失败预期。
+- 当日完成 5/6 次续期：到期从 2026-12-04 13:23 推至 **2026-12-09 04:46 (CST)**。首次续期的到期 = 点击时刻 +4h（非旧到期 +4h），之后每次在上次到期上 +4h。
+- 教训：① 奖励广告必须完整播完，提前关闭 = 续期不生效；② Turnstile 通过后立刻点 Renew，耽搁数分钟 token 即过期（'Captcha verification failed'）；③ 未到冷却点 Renew 会被服务端拒并给出准确的下次时间；④ 续期后服务器为 Hibernating，Start 按钮禁用，需玩家连接唤醒（平台休眠机制）。
+- 用户 Chrome 的广告拦截扩展会触发 'Ad blocker detected' 遮罩并可能干扰验证，续期前应为 tickhosting.com 关掉广告拦截。
