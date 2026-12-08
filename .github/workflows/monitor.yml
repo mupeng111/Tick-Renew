@@ -1,0 +1,36 @@
+name: TickHosting-Monitor
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 每 30 分钟查一次公开状态：休眠自动触发唤醒，在线只记录
+    - cron: '7,37 * * * *'
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: tickhosting-monitor
+      cancel-in-progress: false
+    steps:
+      - name: 📥 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 🟢 设置 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 📦 安装依赖
+        working-directory: wake
+        run: npm install --no-audit --no-fund
+
+      - name: 📊 状态监控 + 休眠唤醒
+        working-directory: wake
+        env:
+          MC_HOST: node-sg-free-01.tickhosting.com
+          MC_PORT: '50217'
+          MC_USERNAME: WakeRenqi
+          MC_VERSION: '1.21.1'
+        run: node monitor.mjs
