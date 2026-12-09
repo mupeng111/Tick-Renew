@@ -25,6 +25,7 @@ else:
     raise SystemExit("未配置登录凭据：请在仓库 Secrets 设置 TICK_ACCOUNT（格式: 邮箱,密码）或 TICK_COOKIES（浏览器会话 Cookie JSON）")
 SERVER_ID = os.environ.get("TICK_SERVER_ID", "272b5157").strip() or "272b5157"
 SERVER_NAME = os.environ.get("TICK_SERVER_NAME", "renqi").strip() or "renqi"
+RENEW_PROXY = os.environ.get("RENEW_PROXY", "").strip()
 
 LOGIN_URL = "https://tickhosting.com/auth/login"
 SERVER_URL = f"https://tickhosting.com/server/{SERVER_ID}"
