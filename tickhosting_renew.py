@@ -326,18 +326,23 @@ def solve_turnstile(sb, max_attempts=3):
         btn_cx = rect["x"] + rect["w"] / 2
         btn_cy = rect["y"] + rect["h"] / 2
         print(f"🧭 第{attempt}次: viewport={vw} Renew按钮中心=({btn_cx:.0f},{btn_cy:.0f}) 开始横向扫描验证框")
-        # 验证框在按钮同行左侧，相对按钮中心的偏移随布局缩放而变：从 -700 到 -250 每 50px 扫一个点
+        # 验证框在按钮同行左侧；相对偏移随布局变体漂移（实测 dx -200..-390、dy 约 0，旧版 dy=+13 偏出框外）。
+        # 以 dx=-362、dy=0 为中心做二维网格扫描，命中即停。
         hit = False
-        for off in range(-750, -150, 50):
-            tx = btn_cx + off + wx
-            if tx < 5:
-                continue
-            xdotool_click(tx, btn_cy + 13 + wy + toolbar)
-            time.sleep(1.5)
-            if len(get_turnstile_token(sb)) > 20:
-                print(f"✅ Turnstile 验证通过（偏移 {off}）")
-                hit = True
+        dxs = [-362, -337, -387, -312, -412, -287, -437, -262, -462, -237, -487, -212]
+        for dy in (0, -10, 10):
+            if hit:
                 break
+            for off in dxs:
+                tx = btn_cx + off + wx
+                if tx < 5:
+                    continue
+                xdotool_click(tx, btn_cy + dy + wy + toolbar)
+                time.sleep(1.2)
+                if len(get_turnstile_token(sb)) > 20:
+                    print(f"✅ Turnstile 验证通过（偏移 {off},{dy}）")
+                    hit = True
+                    break
         if hit:
             return True
         try:
