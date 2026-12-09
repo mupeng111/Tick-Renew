@@ -1,4 +1,4 @@
-name: TickHosting-Renew
+name: TickHosting-Renew  # schedule-activation-touch 2026-12-09
 
 concurrency:
   group: tickhosting-renew
