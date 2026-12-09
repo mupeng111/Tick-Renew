@@ -330,12 +330,20 @@ def solve_turnstile(sb, max_attempts=3):
 
 
 def parse_next_renewal_minutes(state_text_next: str):
-    """NEXT RENEWAL AVAILABLE 为绝对时间字符串时，返回距今分钟数（解析失败返回 None）"""
+    """NEXT RENEWAL AVAILABLE 为绝对时间字符串时，返回距今分钟数（解析失败返回 None）。
+    面板英文格式如 'Dec 09, 2026, 03:31:52 AM' 为 UTC 时间。"""
     if not state_text_next:
         return None
+    s = state_text_next.strip()
+    for fmt in ("%b %d, %Y, %I:%M:%S %p", "%b %d, %Y, %I:%M %p"):
+        try:
+            dt = datetime.datetime.strptime(s, fmt).replace(tzinfo=datetime.timezone.utc)
+            return (dt - datetime.datetime.now(datetime.timezone.utc)).total_seconds() / 60.0
+        except Exception:
+            continue
     for fmt in ("%Y年%m月%d日 %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S"):
         try:
-            dt = datetime.datetime.strptime(state_text_next.strip(), fmt)
+            dt = datetime.datetime.strptime(s, fmt)
             return (dt - datetime.datetime.now()).total_seconds() / 60.0
         except Exception:
             continue
