@@ -302,9 +302,12 @@ def solve_turnstile(sb, max_attempts=3):
         print(f"🧭 第{attempt}次: viewport={vw} Renew按钮中心=({btn_cx:.0f},{btn_cy:.0f}) 开始横向扫描验证框")
         # 验证框在按钮同行左侧，相对按钮中心的偏移随布局缩放而变：从 -700 到 -250 每 50px 扫一个点
         hit = False
-        for off in range(-700, -200, 50):
-            xdotool_click(btn_cx + off + wx, btn_cy + 13 + wy + toolbar)
-            time.sleep(1.2)
+        for off in range(-750, -150, 50):
+            tx = btn_cx + off + wx
+            if tx < 5:
+                continue
+            xdotool_click(tx, btn_cy + 13 + wy + toolbar)
+            time.sleep(1.5)
             if len(get_turnstile_token(sb)) > 20:
                 print(f"✅ Turnstile 验证通过（偏移 {off}）")
                 hit = True
@@ -529,6 +532,14 @@ def main():
             successes = 0
             last_note = ""
             for round_no in range(1, 9):
+                if round_no > 1:
+                    sb.open(INFO_URL)
+                    for _ in range(15):
+                        time.sleep(2)
+                        dismiss_overlays(sb)
+                        _st = parse_renewal_state(sb)
+                        if _st["btn_exists"] or _st["expires_on"]:
+                            break
                 st = parse_renewal_state(sb)
                 old_expires = st["expires_on"]
                 if st["btn_disabled"]:
