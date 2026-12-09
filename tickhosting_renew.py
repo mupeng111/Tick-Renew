@@ -385,9 +385,16 @@ def do_login(sb):
     print(f"✅ 登录成功: {sb.get_current_url()}")
 
 
+RENEW_PROXY = os.environ.get("RENEW_PROXY", "").strip()
+
+
 def main():
     result, expires, renewals, note = "未知", "", "", ""
-    with SB(uc=True, headless=False) as sb:
+    sb_kwargs = {"uc": True, "headless": False}
+    if RENEW_PROXY:
+        sb_kwargs["proxy"] = RENEW_PROXY
+        print(f"🌐 浏览器走代理: {RENEW_PROXY}")
+    with SB(**sb_kwargs) as sb:
         try:
             do_login(sb)
             sb.open(INFO_URL)
@@ -399,6 +406,11 @@ def main():
             expires, renewals = st["expires_on"], st["renewals_today"]
             print(f"📊 状态: expires={expires} renewals={renewals} next={st['next_renewal']} "
                   f"btn_exists={st['btn_exists']} btn_disabled={st['btn_disabled']} suspended={st['suspended']}")
+            _m = re.match(r"(\d+)\s*/\s*(\d+)", renewals or "")
+            if _m and int(_m.group(1)) >= int(_m.group(2)):
+                print("🎉 今日续期次数已用满（6/6），任务完成，无需续期")
+                send_tg("今日续期已完成（次数用满）", expires, renewals, "工作流巡检：已满额")
+                return
             if not st["btn_exists"]:
                 sb.save_screenshot("no_renew_btn.png")
                 result, note = "未找到 Renew 按钮", "页面结构可能已变化，见截图"
@@ -416,7 +428,7 @@ def main():
             # 循环续期：每轮 Turnstile -> Renew -> 等广告 -> 校验到期时间
             successes = 0
             last_note = ""
-            for round_no in range(1, 7):
+            for round_no in range(1, 9):
                 st = parse_renewal_state(sb)
                 old_expires = st["expires_on"]
                 if st["btn_disabled"]:
