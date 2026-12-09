@@ -268,31 +268,38 @@ def solve_turnstile(sb, max_attempts=3):
         print("✅ Turnstile Token 已就绪")
         return True
     for attempt in range(1, max_attempts + 1):
-        coords = None
-        for _ in range(10):
-            c = locate_turnstile_checkbox(sb)
-            if c and c.get("click_x", -1) >= 0:
-                coords = c
-                break
-            if c and c.get("inv"):
-                print("🧾 页面 iframe 清单:", "; ".join(c["inv"])[:600])
-            time.sleep(2)
-        if not coords:
-            print(f"⚠️ 第{attempt}次未找到 Turnstile 复选框")
-            continue
-        time.sleep(15)  # 静置等小组件完全渲染，降低验证失败率
-        wx, wy, toolbar = get_window_offset(sb)
-        print(f"🖱️ 第{attempt}/{max_attempts}次点击 Turnstile: ({coords['click_x']+wx}, {coords['click_y']+wy+toolbar})")
-        xdotool_click(coords["click_x"] + wx, coords["click_y"] + wy + toolbar)
+        # 首选 SeleniumBase UC 的 GUI 验证点击（能处理 shadow DOM 内的 Turnstile）
+        try:
+            print(f"🖱️ 第{attempt}/{max_attempts}次：uc_gui_click_captcha 点击验证框")
+            sb.uc_gui_click_captcha()
+        except Exception as e:
+            print(f"⚠️ uc_gui_click_captcha 异常: {e}")
         for _ in range(30):
             time.sleep(0.5)
             if len(get_turnstile_token(sb)) > 20:
                 print("✅ Turnstile 验证通过")
                 return True
+        # 兜底：DOM 定位 + xdotool 坐标点击
+        coords = None
+        for _ in range(5):
+            c = locate_turnstile_checkbox(sb)
+            if c and c.get("click_x", -1) >= 0:
+                coords = c
+                break
+            time.sleep(2)
+        if coords:
+            time.sleep(5)
+            wx, wy, toolbar = get_window_offset(sb)
+            print(f"🖱️ 第{attempt}次兜底坐标点击: ({coords['click_x']+wx}, {coords['click_y']+wy+toolbar}) via={coords.get('via')}")
+            xdotool_click(coords["click_x"] + wx, coords["click_y"] + wy + toolbar)
+            for _ in range(30):
+                time.sleep(0.5)
+                if len(get_turnstile_token(sb)) > 20:
+                    print("✅ Turnstile 验证通过（坐标点击）")
+                    return True
         time.sleep(2)
     sb.save_screenshot("turnstile_fail.png")
     return False
-
 
 
 def parse_next_renewal_minutes(state_text_next: str):
