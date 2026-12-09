@@ -263,40 +263,57 @@ def locate_turnstile_checkbox(sb):
         return None
 
 
+def renew_btn_rect(sb):
+    try:
+        return sb.execute_script(
+            """
+            (function(){
+              var b = Array.from(document.querySelectorAll('button, a'))
+                .find(function(x){ return (x.innerText||'').indexOf('Renew Server') !== -1; });
+              if (!b) return null;
+              b.scrollIntoView({block: 'center', inline: 'center'});
+              var r = b.getBoundingClientRect();
+              return {x: r.x, y: r.y, w: r.width, h: r.height};
+            })()
+            """
+        )
+    except Exception:
+        return None
+
+
 def solve_turnstile(sb, max_attempts=3):
     if len(get_turnstile_token(sb)) > 20:
         print("✅ Turnstile Token 已就绪")
         return True
     for attempt in range(1, max_attempts + 1):
-        # 首选 SeleniumBase UC 的 GUI 验证点击（能处理 shadow DOM 内的 Turnstile）
-        try:
-            print(f"🖱️ 第{attempt}/{max_attempts}次：uc_gui_click_captcha 点击验证框")
-            sb.uc_gui_click_captcha()
-        except Exception as e:
-            print(f"⚠️ uc_gui_click_captcha 异常: {e}")
+        rect = renew_btn_rect(sb)
+        if not rect:
+            print(f"⚠️ 第{attempt}次未找到 Renew 按钮")
+            time.sleep(3)
+            continue
+        time.sleep(15)  # 静置等小组件完全渲染（实测教训：渲染不足时点击必失败）
+        wx, wy, toolbar = get_window_offset(sb)
+        # 验证框与 Renew 按钮同一行、位于按钮左侧：相对偏移由实测截图标定（1920 宽布局稳定）
+        cx = rect["x"] - 587
+        cy = rect["y"] + rect["h"] / 2 + 13
+        print(f"🖱️ 第{attempt}/{max_attempts}次按偏移点击验证框: ({cx+wx:.0f}, {cy+wy+toolbar:.0f})")
+        xdotool_click(cx + wx, cy + wy + toolbar)
         for _ in range(30):
             time.sleep(0.5)
             if len(get_turnstile_token(sb)) > 20:
                 print("✅ Turnstile 验证通过")
                 return True
-        # 兜底：DOM 定位 + xdotool 坐标点击
-        coords = None
-        for _ in range(5):
-            c = locate_turnstile_checkbox(sb)
-            if c and c.get("click_x", -1) >= 0:
-                coords = c
-                break
-            time.sleep(2)
-        if coords:
-            time.sleep(5)
-            wx, wy, toolbar = get_window_offset(sb)
-            print(f"🖱️ 第{attempt}次兜底坐标点击: ({coords['click_x']+wx}, {coords['click_y']+wy+toolbar}) via={coords.get('via')}")
-            xdotool_click(coords["click_x"] + wx, coords["click_y"] + wy + toolbar)
-            for _ in range(30):
-                time.sleep(0.5)
-                if len(get_turnstile_token(sb)) > 20:
-                    print("✅ Turnstile 验证通过（坐标点击）")
-                    return True
+        # 备选：SeleniumBase GUI 验证点击
+        try:
+            print("🖱️ 备选 uc_gui_click_captcha")
+            sb.uc_gui_click_captcha()
+        except Exception as e:
+            print(f"⚠️ uc_gui_click_captcha 异常: {e}")
+        for _ in range(20):
+            time.sleep(0.5)
+            if len(get_turnstile_token(sb)) > 20:
+                print("✅ Turnstile 验证通过（uc_gui）")
+                return True
         time.sleep(2)
     sb.save_screenshot("turnstile_fail.png")
     return False
