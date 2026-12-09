@@ -113,7 +113,13 @@ for i, link in enumerate(links):
         print(f"✅ 候选{i+1} 可用，出口 IP: {ip}（{ob['server']}:{ob['server_port']}）")
         chosen = ip
         break
-    print(f"  候选{i+1} 出口测试失败，看 singbox.log")
+    print(f"  候选{i+1} 出口测试失败，sing-box 日志尾部:")
+    try:
+        tail = open("singbox.log").read().strip().split("\n")[-8:]
+        for ln in tail:
+            print("    |", ln[:300])
+    except Exception as e:
+        print("    | 日志读取失败", e)
     try:
         proc.terminate()
     except Exception:
