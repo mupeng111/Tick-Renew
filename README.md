@@ -43,3 +43,9 @@ Console/Info 页 Server Renewal 卡片：Turnstile 验证（按钮此前 disable
 - 当日完成 5/6 次续期：到期从 2026-12-04 13:23 推至 **2026-12-09 04:46 (CST)**。首次续期的到期 = 点击时刻 +4h（非旧到期 +4h），之后每次在上次到期上 +4h。
 - 教训：① 奖励广告必须完整播完，提前关闭 = 续期不生效；② Turnstile 通过后立刻点 Renew，耽搁数分钟 token 即过期（'Captcha verification failed'）；③ 未到冷却点 Renew 会被服务端拒并给出准确的下次时间；④ 续期后服务器为 Hibernating，Start 按钮禁用，需玩家连接唤醒（平台休眠机制）。
 - 用户 Chrome 的广告拦截扩展会触发 'Ad blocker detected' 遮罩并可能干扰验证，续期前应为 tickhosting.com 关掉广告拦截。
+
+## v5（2026-12-09）
+- 新增 `TICK_COOKIES` 备选凭据：可只填浏览器会话 Cookie（JSON 数组），脚本优先 Cookie 登录、失效自动回退密码登录；`TICK_ACCOUNT` 与 `TICK_COOKIES` 二选一即可。
+- 续期循环支持等冷却：遇到 45 分钟冷却未到时，脚本在同一次运行内等到可续期时间再续（工作流超时放宽到 120 分钟）。
+- 定时加密：每 2 小时一轮 + 每日 00:03 UTC（北京 08:03，次数重置后）补一轮。
+- 续期后状态口径修正：Hibernating 是平台正常态（面板 Start 对休眠服禁用），唤醒由 Monitor 工作流负责，不再误报失败。

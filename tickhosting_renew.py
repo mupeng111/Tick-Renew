@@ -15,11 +15,14 @@ from seleniumbase import SB
 # ============================================================
 _raw = os.environ.get("TICK_ACCOUNT", "").strip()
 _parts = [p.strip() for p in _raw.split(",", 1)]
-if len(_parts) < 2 or not _parts[0] or not _parts[1]:
-    raise SystemExit("TICK_ACCOUNT 未配置或格式错误，应为: 邮箱,密码")
-
-TICK_EMAIL = _parts[0]
-TICK_PASSWORD = _parts[1]
+TICK_COOKIES_RAW = os.environ.get("TICK_COOKIES", "").strip()
+if len(_parts) >= 2 and _parts[0] and _parts[1]:
+    TICK_EMAIL, TICK_PASSWORD = _parts[0], _parts[1]
+elif TICK_COOKIES_RAW:
+    # 仅 Cookie 会话模式：邮箱仅用于日志掩码显示
+    TICK_EMAIL, TICK_PASSWORD = os.environ.get("TICK_EMAIL", "cookie-session@tickhosting"), ""
+else:
+    raise SystemExit("未配置登录凭据：请在仓库 Secrets 设置 TICK_ACCOUNT（格式: 邮箱,密码）或 TICK_COOKIES（浏览器会话 Cookie JSON）")
 SERVER_ID = os.environ.get("TICK_SERVER_ID", "272b5157").strip() or "272b5157"
 SERVER_NAME = os.environ.get("TICK_SERVER_NAME", "renqi").strip() or "renqi"
 
@@ -323,7 +326,38 @@ def try_start_server(sb):
         return False
 
 
+def try_cookie_login(sb):
+    """用 TICK_COOKIES（JSON 数组 [{name, value, domain}]）恢复会话，成功则跳过密码登录"""
+    if not TICK_COOKIES_RAW:
+        return False
+    import json as _json
+    try:
+        cookies = _json.loads(TICK_COOKIES_RAW)
+    except Exception as e:
+        print(f"⚠️ TICK_COOKIES 解析失败: {e}")
+        return False
+    sb.open("https://tickhosting.com/")
+    time.sleep(2)
+    for c in cookies:
+        try:
+            sb.driver.add_cookie({
+                "name": c.get("name", ""), "value": c.get("value", ""),
+                "domain": c.get("domain", "tickhosting.com"), "path": c.get("path", "/"),
+            })
+        except Exception:
+            pass
+    sb.open(INFO_URL)
+    time.sleep(4)
+    if "/auth/login" not in sb.get_current_url() and not is_blocked(sb):
+        print("✅ Cookie 会话登录成功")
+        return True
+    print("⚠️ Cookie 会话已失效，回退密码登录")
+    return False
+
+
 def do_login(sb):
+    if try_cookie_login(sb):
+        return
     sb.open(LOGIN_URL)
     time.sleep(3)
     if is_blocked(sb):
@@ -419,6 +453,15 @@ def main():
                     last_note = f"第{round_no}轮 +4h: {old_expires} → {expires}"
                     print(f"✅ {last_note}")
                 else:
+                    # 可能是 45 分钟冷却未到：NEXT RENEWAL 在 50 分钟内就等到点重试本轮
+                    wait_min = parse_next_renewal_minutes(new_state.get("next_renewal", ""))
+                    if wait_min is not None and 0 < wait_min <= 50:
+                        print(f"⏳ 冷却中，等待 {wait_min:.0f} 分钟到下一次可续期时间...")
+                        time.sleep(min(wait_min * 60 + 30, 50 * 60))
+                        sb.open(INFO_URL)
+                        time.sleep(4)
+                        dismiss_overlays(sb)
+                        continue
                     sb.save_screenshot(f"renew_unconfirmed_{round_no}.png")
                     last_note = f"第{round_no}轮已点击但到期时间未变化，停止循环"
                     print(f"⚠️ {last_note}")
@@ -433,11 +476,12 @@ def main():
             if successes:
                 result = f"续期成功 x{successes} (+{4*successes}h)"
                 note = last_note
-                # 恢复节点：续期后确保服务器已启动
+                # 恢复节点：面板 Start 对休眠服是禁用状态（平台机制），唤醒由 Monitor 工作流的协议登录触发；
+                # 这里只做一次状态确认，不把 Hibernating 记为失败
                 if try_start_server(sb):
                     note += "；服务器已 Running"
                 else:
-                    note += "；服务器启动状态未确认，请看截图"
+                    note += "；服务器休眠中，Monitor 将自动唤醒"
             else:
                 result, note = "续期未成功", last_note
             send_tg(result, expires, renewals, note)

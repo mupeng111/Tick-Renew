@@ -7,15 +7,17 @@ concurrency:
 on:
   workflow_dispatch:
   schedule:
-    # 续期规则（官方 renewal-guide + 实页核实）：该服 +4h/次、冷却约 60m、每日上限 6 次、00:00 UTC 重置；
+    # 续期规则（官方 renewal-guide + 实页核实）：该服 +4h/次、冷却 45m、每日上限 6 次、00:00 UTC 重置；
     # Suspended 时可随时续、无冷却。每 2 小时一轮足够覆盖冷却节奏，脚本内循环续期并校验。
     # 每 2 小时一轮（UTC）：脚本内按冷却/剩余次数判断是否真的续期
     - cron: '17 */2 * * *'
+    # 每日 00:00 UTC（北京 08:00）次数重置后立刻补一轮
+    - cron: '3 0 * * *'
 
 jobs:
   renew:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 120
     steps:
       - name: 📥 检出仓库代码
         uses: actions/checkout@v4
@@ -39,6 +41,7 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           TICK_ACCOUNT: ${{ secrets.TICK_ACCOUNT }}
+          TICK_COOKIES: ${{ secrets.TICK_COOKIES }}
           TICK_SERVER_ID: '272b5157'
           TICK_SERVER_NAME: 'renqi'
           TG_BOT: ${{ secrets.TG_BOT }}
