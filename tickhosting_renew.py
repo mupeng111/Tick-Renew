@@ -129,7 +129,7 @@ def dismiss_overlays(sb):
               if (acc) { acc.click(); }
               var m = btns.find(function(b){ return (b.innerText||'').trim().toLowerCase() === 'minimize'; });
               if (m) { m.click(); return 'minimized'; }
-              var c = btns.find(function(b){ return (b.innerText||'').trim().toLowerCase() === 'close' && !b.disabled; });
+              var c = btns.find(function(b){ var t=(b.innerText||'').trim().toLowerCase(); return (t === 'close' || /close\s*$/.test(t) && t.length <= 8) && !b.disabled; });
               if (c) { c.click(); return 'closed'; }
               return '';
             })()
@@ -286,6 +286,8 @@ def solve_turnstile(sb, max_attempts=3):
         print("✅ Turnstile Token 已就绪")
         return True
     for attempt in range(1, max_attempts + 1):
+        dismiss_overlays(sb)
+        time.sleep(1)
         rect = renew_btn_rect(sb)
         if not rect:
             print(f"⚠️ 第{attempt}次未找到 Renew 按钮")
