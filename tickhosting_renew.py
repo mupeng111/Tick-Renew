@@ -355,17 +355,59 @@ def try_cookie_login(sb):
     return False
 
 
+def fill_by_js(sb, kind, text):
+    """按语义定位输入框并填值（不依赖具体 id/name）：kind=email|password。
+    返回 True 表示已填入且回读长度一致。"""
+    js = """
+    return (function(){
+      var kind = arguments[0], val = arguments[1];
+      var inputs = Array.from(document.querySelectorAll('input'));
+      var el = null;
+      if (kind === 'password') {
+        el = inputs.find(function(i){ return i.type === 'password'; });
+      } else {
+        el = inputs.find(function(i){ return i.type === 'email'; })
+          || inputs.find(function(i){ return ((i.name||'') + ' ' + (i.id|| '')).toLowerCase().indexOf('email') !== -1; })
+          || inputs.find(function(i){ return (i.type === 'text' || i.type === '') && (i.placeholder||'').indexOf('@') !== -1; })
+          || inputs.find(function(i){ return i.type === 'text' && i.offsetParent !== null; });
+      }
+      if (!el) return 'notfound';
+      el.scrollIntoView({block: 'center'});
+      el.focus();
+      var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(el, val);
+      el.dispatchEvent(new Event('input', {bubbles: true}));
+      el.dispatchEvent(new Event('change', {bubbles: true}));
+      return el.value.length === val.length ? 'ok' : ('len:' + el.value.length);
+    })();
+    """
+    try:
+        return sb.execute_script(js, kind, text) == "ok"
+    except Exception as e:
+        print(f"⚠️ JS 填{kind}异常: {e}")
+        return False
+
+
 def do_login(sb):
     if try_cookie_login(sb):
         return
     sb.open(LOGIN_URL)
-    time.sleep(3)
+    time.sleep(5)
     if is_blocked(sb):
         sb.save_screenshot("blocked.png")
-        raise RuntimeError("站点返回 VPN/Proxy Blocked 拦截页（数据中心 IP 被拦），本轮中止")
-    # 邮箱/密码字段：按 type 定位，兼容站点的具体 id/name 变化
-    safe_type(sb, "input[type='email'], input[name='email']", TICK_EMAIL)
-    safe_type(sb, "input[type='password'], input[name='password']", TICK_PASSWORD)
+        raise RuntimeError("站点返回 VPN/Proxy Blocked 拦截页，本轮中止")
+    # 等表单渲染（走代理时首屏可能较慢，最多等 30 秒）
+    for _ in range(15):
+        if sb.execute_script("return document.querySelectorAll('input').length;") or 0:
+            break
+        time.sleep(2)
+    if not fill_by_js(sb, "email", TICK_EMAIL):
+        sb.save_screenshot("login_email_fail.png")
+        raise RuntimeError("邮箱输入框定位/填写失败（页面结构见截图）")
+    if not fill_by_js(sb, "password", TICK_PASSWORD):
+        sb.save_screenshot("login_pw_fail.png")
+        raise RuntimeError("密码输入框定位/填写失败（页面结构见截图）")
+    time.sleep(1)
     clicked = sb.execute_script(
         """
         return (function(){
@@ -378,14 +420,11 @@ def do_login(sb):
     )
     if not clicked:
         sb.click("button[type='submit']")
-    time.sleep(5)
+    time.sleep(6)
     if "/auth/login" in sb.get_current_url():
         sb.save_screenshot("login_fail.png")
         raise RuntimeError(f"登录后仍停留在登录页，当前 URL: {sb.get_current_url()}")
     print(f"✅ 登录成功: {sb.get_current_url()}")
-
-
-RENEW_PROXY = os.environ.get("RENEW_PROXY", "").strip()
 
 
 def main():
