@@ -487,12 +487,22 @@ def main():
     with SB(**sb_kwargs) as sb:
         try:
             do_login(sb)
-            sb.open(INFO_URL)
-            time.sleep(4)
-            dismiss_overlays(sb)
-            if is_blocked(sb):
-                raise RuntimeError("进入服务器页时被 VPN/Proxy Blocked 拦截")
-            st = parse_renewal_state(sb)
+            st = {"btn_exists": False, "expires_on": "", "renewals_today": ""}
+            for _try in range(2):
+                sb.open(INFO_URL)
+                # 走代理时页面渲染较慢：轮询等待续期卡片出现，最多约 40 秒
+                for _ in range(20):
+                    time.sleep(2)
+                    dismiss_overlays(sb)
+                    if is_blocked(sb):
+                        raise RuntimeError("进入服务器页时被 VPN/Proxy Blocked 拦截")
+                    st = parse_renewal_state(sb)
+                    if st["btn_exists"] or st["expires_on"]:
+                        break
+                if st["btn_exists"] or st["expires_on"]:
+                    break
+                print(f"⚠️ 第{_try+1}次打开续期页未渲染出卡片（页面文本 {len(page_text(sb))} 字），重载重试")
+            print(f"📄 续期页文本长度: {len(page_text(sb))}")
             expires, renewals = st["expires_on"], st["renewals_today"]
             print(f"📊 状态: expires={expires} renewals={renewals} next={st['next_renewal']} "
                   f"btn_exists={st['btn_exists']} btn_disabled={st['btn_disabled']} suspended={st['suspended']}")
