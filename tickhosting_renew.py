@@ -108,7 +108,7 @@ def safe_type(sb, selector, text):
 
 def page_text(sb):
     try:
-        return sb.execute_script("return document.body ? document.body.innerText : '';") or ""
+        return sb.execute_script("(function(){ return document.body ? document.body.innerText : ''; })()") or ""
     except Exception:
         return ""
 
@@ -123,7 +123,7 @@ def dismiss_overlays(sb):
     try:
         sb.execute_script(
             """
-            return (function(){
+            (function(){
               var btns = Array.from(document.querySelectorAll('button, a, div[role="button"]'));
               var m = btns.find(function(b){ return (b.innerText||'').trim().toLowerCase() === 'minimize'; });
               if (m) { m.click(); return 'minimized'; }
@@ -145,7 +145,7 @@ def parse_renewal_state(sb):
     nxt = re.search(r"NEXT RENEWAL AVAILABLE[:\s]*([^\n]+)", text, re.IGNORECASE)
     btn = sb.execute_script(
         """
-        return (function(){
+        (function(){
           var btns = Array.from(document.querySelectorAll('button, a'));
           var b = btns.find(function(x){ return (x.innerText||'').indexOf('Renew Server') !== -1; });
           if (!b) return {exists:false, disabled:true, text:''};
@@ -197,7 +197,7 @@ def get_window_offset(sb):
                 if "=" in line:
                     k, v = line.split("=", 1)
                     d[k.strip()] = int(v.strip())
-            info = sb.execute_script("return {outer: window.outerHeight, inner: window.innerHeight};")
+            info = sb.execute_script("(function(){ return {outer: window.outerHeight, inner: window.innerHeight}; })()")
             toolbar = info["outer"] - info["inner"]
             if not (30 <= toolbar <= 200):
                 toolbar = 87
@@ -211,7 +211,7 @@ def get_turnstile_token(sb):
     try:
         return sb.execute_script(
             """
-            return (function(){
+            (function(){
               var els = document.querySelectorAll('input[name="cf-turnstile-response"], textarea[name="cf-turnstile-response"]');
               for (var i=0;i<els.length;i++){ if (els[i].value && els[i].value.length>20) return els[i].value; }
               return '';
@@ -226,7 +226,7 @@ def locate_turnstile_checkbox(sb):
     try:
         return sb.execute_script(
             """
-            return (function(){
+            (function(){
               var iframes = document.querySelectorAll('iframe');
               for (var i=0;i<iframes.length;i++){
                 var src=(iframes[i].src||'').toLowerCase();
@@ -302,7 +302,7 @@ def try_start_server(sb):
             return True
         clicked = sb.execute_script(
             """
-            return (function(){
+            (function(){
               var b = Array.from(document.querySelectorAll('button, a'))
                 .find(function(x){ var t=(x.innerText||'').trim(); return t === 'Start' && !x.disabled; });
               if (b) { b.click(); return true; }
@@ -359,9 +359,10 @@ def try_cookie_login(sb):
 def fill_by_js(sb, kind, text):
     """按语义定位输入框并填值（不依赖具体 id/name）：kind=email|password。
     返回 True 表示已填入且回读长度一致。"""
+    import json as _json
     js = """
-    return (function(){
-      var kind = arguments[0], val = arguments[1];
+    (function(){
+      var kind = %s, val = %s;
       var inputs = Array.from(document.querySelectorAll('input'));
       var el = null;
       if (kind === 'password') {
@@ -380,10 +381,10 @@ def fill_by_js(sb, kind, text):
       el.dispatchEvent(new Event('input', {bubbles: true}));
       el.dispatchEvent(new Event('change', {bubbles: true}));
       return el.value.length === val.length ? 'ok' : ('len:' + el.value.length);
-    })();
-    """
+    })()
+    """ % (_json.dumps(kind), _json.dumps(text))
     try:
-        return sb.execute_script(js, kind, text) == "ok"
+        return sb.execute_script(js) == "ok"
     except Exception as e:
         print(f"⚠️ JS 填{kind}异常: {e}")
         return False
@@ -399,7 +400,7 @@ def do_login(sb):
         raise RuntimeError("站点返回 VPN/Proxy Blocked 拦截页，本轮中止")
     # 等表单渲染（走代理时首屏可能较慢，最多等 30 秒）
     for _ in range(15):
-        if sb.execute_script("return document.querySelectorAll('input').length;") or 0:
+        if sb.execute_script("(function(){ return document.querySelectorAll('input').length; })()") or 0:
             break
         time.sleep(2)
     if not fill_by_js(sb, "email", TICK_EMAIL):
@@ -411,7 +412,7 @@ def do_login(sb):
     time.sleep(1)
     clicked = sb.execute_script(
         """
-        return (function(){
+        (function(){
           var b = Array.from(document.querySelectorAll('button, input[type="submit"]'))
             .find(function(x){ return ((x.innerText||x.value||'').trim().toLowerCase() === 'sign in'); });
           if (b) { b.click(); return true; }
@@ -479,7 +480,7 @@ def main():
                     st = parse_renewal_state(sb)
                 clicked = sb.execute_script(
                     """
-                    return (function(){
+                    (function(){
                       var b = Array.from(document.querySelectorAll('button, a'))
                         .find(function(x){ return (x.innerText||'').indexOf('Renew Server') !== -1 && !x.disabled; });
                       if (b) { b.click(); return true; }
