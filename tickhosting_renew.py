@@ -119,18 +119,20 @@ def is_blocked(sb):
 
 
 def dismiss_overlays(sb):
-    """关掉右下角 Sponsored Content 浮层（优先 Minimize，避免倒计时未结束时 Close 禁用）"""
+    """关掉广告/同意浮层：Sponsored Content 优先 Minimize；Cookie 同意点 Accept"""
     try:
         sb.execute_script(
             """
             (function(){
               var btns = Array.from(document.querySelectorAll('button, a, div[role="button"]'));
+              var acc = btns.find(function(b){ return (b.innerText||'').trim().toLowerCase() === 'accept cookies'; });
+              if (acc) { acc.click(); }
               var m = btns.find(function(b){ return (b.innerText||'').trim().toLowerCase() === 'minimize'; });
               if (m) { m.click(); return 'minimized'; }
               var c = btns.find(function(b){ return (b.innerText||'').trim().toLowerCase() === 'close' && !b.disabled; });
               if (c) { c.click(); return 'closed'; }
               return '';
-            })();
+            })()
             """
         )
     except Exception:
@@ -227,21 +229,34 @@ def locate_turnstile_checkbox(sb):
         return sb.execute_script(
             """
             (function(){
+              var btns = Array.from(document.querySelectorAll('button, a'));
+              var rb = btns.find(function(x){ return (x.innerText||'').indexOf('Renew Server') !== -1; });
+              var rbRect = null;
+              if (rb) { rb.scrollIntoView({block: 'center', inline: 'center'}); rbRect = rb.getBoundingClientRect(); }
               var iframes = document.querySelectorAll('iframe');
+              var inv = [];
               for (var i=0;i<iframes.length;i++){
-                var src=(iframes[i].src||'').toLowerCase();
-                if (src.indexOf('turnstile')===-1 && src.indexOf('challenges.cloudflare')===-1) continue;
-                var s=window.getComputedStyle(iframes[i]);
-                var r=iframes[i].getBoundingClientRect();
+                var f = iframes[i];
+                var s = window.getComputedStyle(f);
+                var r = f.getBoundingClientRect();
+                inv.push((f.src||'').slice(0,60) + '|' + Math.round(r.width) + 'x' + Math.round(r.height) + '|y=' + Math.round(r.y));
                 if (s.display==='none'||s.visibility==='hidden') continue;
-                if (r.width>=200 && r.height>=40 && r.height<=140){
-                  iframes[i].scrollIntoView({block:'center', inline:'center'});
-                  var r2=iframes[i].getBoundingClientRect();
-                  return {click_x: Math.round(r2.x+28), click_y: Math.round(r2.y+r2.height/2)};
+                var src = (f.src||'').toLowerCase();
+                var nearBtn = rbRect ? Math.abs(r.y - rbRect.y) < 500 : true;
+                if ((src.indexOf('turnstile')!==-1 || src.indexOf('challenges.cloudflare')!==-1 || src.indexOf('cloudflare')!==-1)
+                    && r.width>=150 && r.height>=30 && r.height<=200 && nearBtn){
+                  return {click_x: Math.round(r.x+28), click_y: Math.round(r.y+r.height/2), via: 'iframe'};
                 }
               }
-              return null;
-            })();
+              var box = document.querySelector('.cf-turnstile, [data-sitekey], div[id*="turnstile" i], div[class*="turnstile" i]');
+              if (box) {
+                var br = box.getBoundingClientRect();
+                if (br.width > 50 && br.height > 20) {
+                  return {click_x: Math.round(br.x+28), click_y: Math.round(br.y+br.height/2), via: 'container', inv: inv};
+                }
+              }
+              return {click_x: -1, click_y: -1, via: 'none', inv: inv};
+            })()
             """
         )
     except Exception:
@@ -255,10 +270,13 @@ def solve_turnstile(sb, max_attempts=3):
     for attempt in range(1, max_attempts + 1):
         coords = None
         for _ in range(10):
-            coords = locate_turnstile_checkbox(sb)
-            if coords:
+            c = locate_turnstile_checkbox(sb)
+            if c and c.get("click_x", -1) >= 0:
+                coords = c
                 break
-            time.sleep(1)
+            if c and c.get("inv"):
+                print("🧾 页面 iframe 清单:", "; ".join(c["inv"])[:600])
+            time.sleep(2)
         if not coords:
             print(f"⚠️ 第{attempt}次未找到 Turnstile 复选框")
             continue
