@@ -139,6 +139,29 @@ def dismiss_overlays(sb):
         pass
 
 
+def dismiss_support_modal(sb, max_wait=40):
+    """Support Tick Hosting 弹窗带倒计时（Close available in Ns），Close 按钮要等倒计时结束才出现；
+    弹窗在场时整页毛玻璃遮挡，验证框点不到（v6.15 第2轮实测）。等到能关为止。"""
+    try:
+        if "Support Tick Hosting" not in page_text(sb):
+            return
+    except Exception:
+        return
+    print("🧱 检测到 Support 弹窗，等待其 Close 按钮可用...")
+    waited = 0
+    while waited < max_wait:
+        dismiss_overlays(sb)
+        time.sleep(2)
+        waited += 2
+        try:
+            if "Support Tick Hosting" not in page_text(sb):
+                print(f"✅ Support 弹窗已关闭（等待 {waited}s）")
+                return
+        except Exception:
+            return
+    print("⚠️ Support 弹窗在时限内未关掉")
+
+
 def parse_renewal_state(sb):
     """解析 Server Renewal 卡片：EXPIRES ON / RENEWALS TODAY / NEXT RENEWAL / Renew 按钮状态"""
     text = page_text(sb)
@@ -286,6 +309,7 @@ def solve_turnstile(sb, max_attempts=3):
         print("✅ Turnstile Token 已就绪")
         return True
     for attempt in range(1, max_attempts + 1):
+        dismiss_support_modal(sb)
         dismiss_overlays(sb)
         time.sleep(1)
         rect = renew_btn_rect(sb)
