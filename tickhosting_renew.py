@@ -519,6 +519,20 @@ def main():
                 result, note = "未找到 Renew 按钮", "页面结构可能已变化，见截图"
                 send_tg(result, expires, renewals, note)
                 return
+            # 冷却未结束时先等（验证 token 几分钟过期，提前过验证+点击是无效空转，v6.12 实测）
+            _w = parse_next_renewal_minutes(st.get("next_renewal", ""))
+            if _w is not None and _w > 2:
+                nap = int(_w * 60) + 75
+                print(f"⏳ 冷却中，{_w:.0f} 分钟后可续；本轮内先等待 {nap//60} 分钟")
+                while nap > 0:
+                    chunk = min(nap, 600)
+                    time.sleep(chunk)
+                    nap -= chunk
+                sb.open(INFO_URL)
+                time.sleep(4)
+                dismiss_overlays(sb)
+                st = parse_renewal_state(sb)
+                expires, renewals = st["expires_on"], st["renewals_today"]
             # 先过 Turnstile，按钮才会启用
             if st["btn_disabled"]:
                 if not solve_turnstile(sb):
@@ -531,7 +545,7 @@ def main():
             # 循环续期：每轮 Turnstile -> Renew -> 等广告 -> 校验到期时间
             successes = 0
             last_note = ""
-            for round_no in range(1, 9):
+            for round_no in range(1, 13):
                 if round_no > 1:
                     sb.open(INFO_URL)
                     for _ in range(15):
@@ -542,6 +556,19 @@ def main():
                             break
                 st = parse_renewal_state(sb)
                 old_expires = st["expires_on"]
+                _w = parse_next_renewal_minutes(st.get("next_renewal", ""))
+                if _w is not None and _w > 2:
+                    nap = int(_w * 60) + 75
+                    print(f"⏳ 第{round_no}轮冷却中，{_w:.0f} 分钟后可续；本轮内等待 {nap//60} 分钟")
+                    while nap > 0:
+                        chunk = min(nap, 600)
+                        time.sleep(chunk)
+                        nap -= chunk
+                    sb.open(INFO_URL)
+                    time.sleep(4)
+                    dismiss_overlays(sb)
+                    st = parse_renewal_state(sb)
+                    old_expires = st["expires_on"]
                 if st["btn_disabled"]:
                     if not solve_turnstile(sb):
                         last_note = f"第{round_no}轮 Turnstile 未通过"
