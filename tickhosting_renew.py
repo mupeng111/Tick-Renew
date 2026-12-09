@@ -291,19 +291,26 @@ def solve_turnstile(sb, max_attempts=3):
             print(f"⚠️ 第{attempt}次未找到 Renew 按钮")
             time.sleep(3)
             continue
+        try:
+            vw = sb.execute_script("(function(){ return window.innerWidth; })()")
+        except Exception:
+            vw = "?"
         time.sleep(15)  # 静置等小组件完全渲染（实测教训：渲染不足时点击必失败）
         wx, wy, toolbar = get_window_offset(sb)
-        # 验证框与 Renew 按钮同一行、位于按钮左侧：相对偏移由实测截图标定（1920 宽布局稳定）
-        cx = rect["x"] - 587
-        cy = rect["y"] + rect["h"] / 2 + 13
-        print(f"🖱️ 第{attempt}/{max_attempts}次按偏移点击验证框: ({cx+wx:.0f}, {cy+wy+toolbar:.0f})")
-        xdotool_click(cx + wx, cy + wy + toolbar)
-        for _ in range(30):
-            time.sleep(0.5)
+        btn_cx = rect["x"] + rect["w"] / 2
+        btn_cy = rect["y"] + rect["h"] / 2
+        print(f"🧭 第{attempt}次: viewport={vw} Renew按钮中心=({btn_cx:.0f},{btn_cy:.0f}) 开始横向扫描验证框")
+        # 验证框在按钮同行左侧，相对按钮中心的偏移随布局缩放而变：从 -700 到 -250 每 50px 扫一个点
+        hit = False
+        for off in range(-700, -200, 50):
+            xdotool_click(btn_cx + off + wx, btn_cy + 13 + wy + toolbar)
+            time.sleep(1.2)
             if len(get_turnstile_token(sb)) > 20:
-                print("✅ Turnstile 验证通过")
-                return True
-        # 备选：SeleniumBase GUI 验证点击
+                print(f"✅ Turnstile 验证通过（偏移 {off}）")
+                hit = True
+                break
+        if hit:
+            return True
         try:
             print("🖱️ 备选 uc_gui_click_captcha")
             sb.uc_gui_click_captcha()
