@@ -37,6 +37,13 @@ jobs:
           pip install seleniumbase
           seleniumbase install uc_driver
 
+      - name: 📦 安装 xray-core（代理备选引擎）
+        run: |
+          curl -sL -o xray.zip "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip"
+          unzip -o -q xray.zip xray geoip.dat geosite.dat
+          sudo install -m 755 xray /usr/local/bin/xray
+          xray version | head -1
+
       - name: 📦 安装 sing-box（走 NODE_LINK 代理出口）
         run: |
           VER=$(curl -s https://api.github.com/repos/SagerNet/sing-box/releases/latest | grep -oP '"tag_name": "v\K[^"]+')
