@@ -15,7 +15,8 @@ import urllib.request
 
 PORT = 10808
 raw = os.environ.get("NODE_LINK", "").strip()
-if not raw:
+raw_backup = os.environ.get("NODE_LINK_BACKUP", "").strip()
+if not raw and not raw_backup:
     print("⚠️ NODE_LINK 未配置，跳过代理（直连）")
     sys.exit(0)
 
@@ -158,8 +159,8 @@ def try_engine(cmd, cfg_file, cfg, log_name):
     return "", None
 
 
-links = extract_links(raw)
-print(f"🔗 NODE_LINK 解析出 {len(links)} 个 vless 候选")
+links = extract_links(raw) + extract_links(raw_backup)
+print(f"🔗 NODE_LINK(+备用) 解析出 {len(links)} 个 vless 候选")
 chosen = ""
 for i, link in enumerate(links):
     p = parse_vless(link)
