@@ -131,7 +131,18 @@ def test_exit():
              "https://api.ipify.org"],
             capture_output=True, text=True, timeout=20)
         ip = out.stdout.strip()
-        return ip if ip and ip.count(".") == 3 else ""
+        if not ip or ip.count(".") != 3:
+            return ""
+        # 出口能出网不等于能用：TickHosting 会拦截 VPN/数据中心 IP（403 拦截页），
+        # 必须确认登录页能正常打开，否则换下一个候选（2026-12-10 reqni 出口被拦教训）
+        page = subprocess.run(
+            ["curl", "-s", "--max-time", "20", "-x", f"http://127.0.0.1:{PORT}",
+             "https://tickhosting.com/auth/login"],
+            capture_output=True, text=True, timeout=25)
+        if "VPN/Proxy" in page.stdout:
+            print(f"    出口 {ip} 被 TickHosting 拦截（VPN/Proxy Blocked），跳过")
+            return ""
+        return ip
     except Exception:
         return ""
 
