@@ -132,7 +132,7 @@ def test_exit():
             capture_output=True, text=True, timeout=20)
         ip = out.stdout.strip()
         if not ip or ip.count(".") != 3:
-            return ""
+            return ("", "")
         # 出口能出网不等于能用：TickHosting 会拦截 VPN/数据中心 IP（403 拦截页），
         # 必须确认登录页能正常打开，否则换下一个候选（2026-12-10 reqni 出口被拦教训）
         page = subprocess.run(
@@ -141,10 +141,10 @@ def test_exit():
             capture_output=True, text=True, timeout=25)
         if "VPN/Proxy" in page.stdout:
             print(f"    出口 {ip} 被 TickHosting 拦截（VPN/Proxy Blocked），跳过")
-            return ""
-        return ip
+            return ("", ip)  # 能出网但被拦：拦截是间歇性的，值得隔一会儿重试
+        return (ip, "")
     except Exception:
-        return ""
+        return ("", "")
 
 
 def try_engine(cmd, cfg_file, cfg, log_name):
@@ -153,9 +153,9 @@ def try_engine(cmd, cfg_file, cfg, log_name):
     proc = subprocess.Popen(cmd, stdout=open(log_name, "w"),
                             stderr=subprocess.STDOUT, start_new_session=True)
     time.sleep(4)
-    ip = test_exit()
+    ip, blocked_ip = test_exit()
     if ip:
-        return ip, proc
+        return ip, proc, ""
     try:
         proc.terminate()
     except Exception:
@@ -167,34 +167,55 @@ def try_engine(cmd, cfg_file, cfg, log_name):
     except Exception:
         pass
     time.sleep(1)
-    return "", None
+    return "", None, blocked_ip
 
 
 links = extract_links(raw) + extract_links(raw_backup)
 print(f"🔗 NODE_LINK(+备用) 解析出 {len(links)} 个 vless 候选")
 chosen = ""
-for i, link in enumerate(links):
-    p = parse_vless(link)
-    if not p["uuid"] or not p["server"]:
-        print(f"  候选{i+1}: 解析失败，跳过")
-        continue
-    print(f"  候选{i+1}: {p['server']}:{p['port']} type={p['type']} security={p['security']} path={p['path']}")
-    for mode in ("raw", "early"):
-        print(f"  → sing-box(ws={mode}) 尝试中...")
-        ip, _ = try_engine(["sing-box", "run", "-c", "singbox.json"],
-                           "singbox.json", singbox_config(p, mode), "singbox.log")
-        if ip:
-            chosen = ip
+# TickHosting 对数据中心出口的拦截是间歇性的（2026-12-11 01:53 自身节点出口
+# 通过、03:45 被拦）。第一轮全试；之后只重试"能出网但被拦"的候选，
+# 隔 2 分钟一轮、最多 8 轮，给拦截窗口过去的机会，而不是直接失败。
+retryable = None  # None=第一轮全试；之后是被拦候选的下标集合
+for round_no in range(1, 9):
+    if round_no > 1:
+        if not retryable:
             break
-    if not chosen:
-        print("  → xray 尝试中...")
-        ip, _ = try_engine(["xray", "run", "-c", "xray.json"],
-                           "xray.json", xray_config(p), "xray.log")
-        if ip:
-            chosen = ip
+        print(f"🔁 第 {round_no} 轮：等 120 秒后重试被拦候选 {sorted(i + 1 for i in retryable)}")
+        time.sleep(120)
+    blocked_this_round = set()
+    for i, link in enumerate(links):
+        if retryable is not None and i not in retryable:
+            continue
+        p = parse_vless(link)
+        if not p["uuid"] or not p["server"]:
+            print(f"  候选{i+1}: 解析失败，跳过")
+            continue
+        print(f"  候选{i+1}: {p['server']}:{p['port']} type={p['type']} security={p['security']} path={p['path']}")
+        for mode in ("raw", "early"):
+            print(f"  → sing-box(ws={mode}) 尝试中...")
+            ip, _, blocked_ip = try_engine(
+                ["sing-box", "run", "-c", "singbox.json"],
+                "singbox.json", singbox_config(p, mode), "singbox.log")
+            if blocked_ip:
+                blocked_this_round.add(i)
+            if ip:
+                chosen = ip
+                break
+        if not chosen and i not in blocked_this_round:
+            print("  → xray 尝试中...")
+            ip, _, blocked_ip = try_engine(["xray", "run", "-c", "xray.json"],
+                                           "xray.json", xray_config(p), "xray.log")
+            if blocked_ip:
+                blocked_this_round.add(i)
+            if ip:
+                chosen = ip
+        if chosen:
+            print(f"✅ 候选{i+1} 可用，出口 IP: {chosen}")
+            break
     if chosen:
-        print(f"✅ 候选{i+1} 可用，出口 IP: {chosen}")
         break
+    retryable = blocked_this_round
 
 if not chosen:
     print("❌ NODE_LINK 里没有可用节点，代理未启动")
