@@ -16,7 +16,8 @@ import urllib.request
 PORT = 10808
 raw = os.environ.get("NODE_LINK", "").strip()
 raw_backup = os.environ.get("NODE_LINK_BACKUP", "").strip()
-if not raw and not raw_backup:
+raw_extra = os.environ.get("NODE_LINK_EXTRA", "").strip()
+if not raw and not raw_backup and not raw_extra:
     print("⚠️ NODE_LINK 未配置，跳过代理（直连）")
     sys.exit(0)
 
@@ -31,14 +32,14 @@ def extract_links(text):
         except Exception as e:
             print(f"⚠️ 订阅拉取失败: {e}")
             return links
-    if "vless://" not in text:
+    if "vless://" not in text and "hysteria2://" not in text:
         try:
             text = base64.b64decode(text + "===").decode("utf-8", "ignore")
         except Exception:
             pass
     for line in text.replace("\r", "\n").split("\n"):
         line = line.strip()
-        if line.startswith("vless://"):
+        if line.startswith("vless://") or line.startswith("hysteria2://"):
             links.append(line)
     return links
 
@@ -62,6 +63,26 @@ def parse_vless(link):
         "sid": q.get("sid", ""),
         "serviceName": q.get("serviceName", ""),
     }
+
+
+def parse_hy2(link):
+    u = urllib.parse.urlparse(link)
+    q = dict(urllib.parse.parse_qsl(u.query))
+    return {"uuid": urllib.parse.unquote(u.username or ""),
+            "server": u.hostname or "", "port": u.port or 443,
+            "sni": q.get("sni", ""), "insecure": q.get("insecure", "") in ("1", "true"),
+            "alpn": q.get("alpn", "h3")}
+
+
+def singbox_hy2_config(p):
+    ob = {"type": "hysteria2", "tag": "proxy", "server": p["server"],
+          "server_port": p["port"], "password": p["uuid"],
+          "tls": {"enabled": True, "server_name": p["sni"] or p["server"],
+                  "insecure": p["insecure"], "alpn": [p["alpn"]]}}
+    return {"log": {"level": "warn"},
+            "inbounds": [{"type": "mixed", "listen": "127.0.0.1", "listen_port": PORT}],
+            "outbounds": [ob, {"type": "direct", "tag": "direct"}],
+            "route": {"final": "proxy"}}
 
 
 def singbox_config(p, ws_mode):
@@ -131,7 +152,7 @@ def test_exit():
              "https://api.ipify.org"],
             capture_output=True, text=True, timeout=20)
         ip = out.stdout.strip()
-        if not ip or ip.count(".") != 3:
+        if not ip or (ip.count(".") != 3 and ":" not in ip):
             return ("", "")
         # 出口能出网不等于能用：TickHosting 会拦截 VPN/数据中心 IP（403 拦截页），
         # 必须确认登录页能正常打开，否则换下一个候选（2026-12-10 reqni 出口被拦教训）
@@ -170,8 +191,8 @@ def try_engine(cmd, cfg_file, cfg, log_name):
     return "", None, blocked_ip
 
 
-links = extract_links(raw) + extract_links(raw_backup)
-print(f"🔗 NODE_LINK(+备用) 解析出 {len(links)} 个 vless 候选")
+links = extract_links(raw) + extract_links(raw_backup) + extract_links(raw_extra)
+print(f"🔗 NODE_LINK(+备用) 解析出 {len(links)} 个候选")
 chosen = ""
 # TickHosting 对数据中心出口的拦截是间歇性的（2026-12-11 01:53/04:53 自身
 # 节点出口通过、03:45 与 08:13-08:33 连续被拦，8 轮重试仍未等到窗口）。
@@ -188,6 +209,23 @@ for round_no in range(1, 17):
     blocked_this_round = set()
     for i, link in enumerate(links):
         if retryable is not None and i not in retryable:
+            continue
+        if link.startswith("hysteria2://"):
+            p = parse_hy2(link)
+            if not p["uuid"] or not p["server"]:
+                print(f"  候选{i+1}: 解析失败，跳过")
+                continue
+            print(f"  候选{i+1}: {p['server']}:{p['port']} type=hysteria2")
+            print("  → sing-box(hy2) 尝试中...")
+            ip, _, blocked_ip = try_engine(
+                ["sing-box", "run", "-c", "singbox.json"],
+                "singbox.json", singbox_hy2_config(p), "singbox.log")
+            if blocked_ip:
+                blocked_this_round.add(i)
+            if ip:
+                chosen = ip
+                print(f"✅ 候选{i+1} 可用，出口 IP: {chosen}")
+                break
             continue
         p = parse_vless(link)
         if not p["uuid"] or not p["server"]:

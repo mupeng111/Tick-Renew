@@ -59,6 +59,7 @@ jobs:
           TICK_COOKIES: ${{ secrets.TICK_COOKIES }}
           NODE_LINK: ${{ secrets.NODE_LINK }}
           NODE_LINK_BACKUP: ${{ secrets.NODE_LINK_BACKUP }}
+          NODE_LINK_EXTRA: ${{ secrets.NODE_LINK_EXTRA }}
           RENEW_PROXY: '127.0.0.1:10808'
           TICK_SERVER_ID: '272b5157'
           TICK_SERVER_NAME: 'renqi'
