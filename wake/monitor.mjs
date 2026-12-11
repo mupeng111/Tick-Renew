@@ -12,7 +12,11 @@ if (!d.online) {
   console.log('❌ 状态 API 显示离线（可能已 Suspended/过期，需面板续期流程处理）');
   process.exit(0);
 }
-if (/HIBERNATING/i.test(motd)) {
+if (/expired/i.test(motd) || d.version === 'Offline') {
+  // 过期状态 API 仍报 online=true（version=Offline、players=0/0），
+  // 不能误报健康；唤醒登录对过期无效，靠续期工作流恢复（2026-12-11 实测）。
+  console.log('⏰ 服务器已过期（MOTD expired），唤醒无效，等待续期工作流恢复');
+} else if (/HIBERNATING/i.test(motd)) {
   console.log('😴 服务器休眠中，运行 wake-bot 触发唤醒（登录尝试会让休眠代理拉起后端，约需数分钟）...');
   const r = spawnSync('node', ['wake-bot.mjs'], { stdio: 'inherit', timeout: 13 * 60 * 1000 });
   console.log(`ℹ️ wake-bot 退出码 ${r.status}`);
