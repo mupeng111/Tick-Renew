@@ -173,16 +173,18 @@ def try_engine(cmd, cfg_file, cfg, log_name):
 links = extract_links(raw) + extract_links(raw_backup)
 print(f"🔗 NODE_LINK(+备用) 解析出 {len(links)} 个 vless 候选")
 chosen = ""
-# TickHosting 对数据中心出口的拦截是间歇性的（2026-12-11 01:53 自身节点出口
-# 通过、03:45 被拦）。第一轮全试；之后只重试"能出网但被拦"的候选，
-# 隔 2 分钟一轮、最多 8 轮，给拦截窗口过去的机会，而不是直接失败。
+# TickHosting 对数据中心出口的拦截是间歇性的（2026-12-11 01:53/04:53 自身
+# 节点出口通过、03:45 与 08:13-08:33 连续被拦，8 轮重试仍未等到窗口）。
+# 第一轮全试；之后只重试"能出网但被拦"的候选，隔 150 秒一轮、最多 16 轮
+# （约 45 分钟），给拦截窗口过去的机会，而不是直接失败。工作流超时
+# 350 分钟，代理搜索 45 分钟 + 6 次续期冷却 225 分钟仍在其内。
 retryable = None  # None=第一轮全试；之后是被拦候选的下标集合
-for round_no in range(1, 9):
+for round_no in range(1, 17):
     if round_no > 1:
         if not retryable:
             break
-        print(f"🔁 第 {round_no} 轮：等 120 秒后重试被拦候选 {sorted(i + 1 for i in retryable)}")
-        time.sleep(120)
+        print(f"🔁 第 {round_no} 轮：等 150 秒后重试被拦候选 {sorted(i + 1 for i in retryable)}")
+        time.sleep(150)
     blocked_this_round = set()
     for i, link in enumerate(links):
         if retryable is not None and i not in retryable:
