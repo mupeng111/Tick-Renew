@@ -520,6 +520,30 @@ def do_login(sb):
     print(f"✅ 登录成功: {sb.get_current_url()}")
 
 
+def reload_renewal_page(sb):
+    """打开续期页并轮询等卡片渲染（走代理慢、长等待后会话可能过期）。
+    2026-12-15 实测：冷却等 45 分钟后只 sleep 4 秒解析，Renew 按钮找不到，
+    每轮只续 1 次就退出。轮询 40 秒，落到登录页则重新登录后重试一次。"""
+    st = {"btn_exists": False, "expires_on": "", "renewals_today": "",
+          "next_renewal": "", "btn_disabled": True, "btn_text": "", "suspended": False}
+    for _try in range(2):
+        sb.open(INFO_URL)
+        for _ in range(20):
+            time.sleep(2)
+            dismiss_overlays(sb)
+            if is_blocked(sb):
+                raise RuntimeError("进入服务器页时被 VPN/Proxy Blocked 拦截")
+            if "/auth/login" in sb.get_current_url():
+                print("⚠️ 会话已过期（落到登录页），重新登录")
+                do_login(sb)
+                break
+            st = parse_renewal_state(sb)
+            if st["btn_exists"] or st["expires_on"]:
+                return st
+        print(f"⚠️ 第{_try+1}次打开续期页未渲染出卡片（页面文本 {len(page_text(sb))} 字，URL={sb.get_current_url()}），重载重试")
+    return st
+
+
 def main():
     result, expires, renewals, note = "未知", "", "", ""
     sb_kwargs = {"uc": True, "headless": False}
@@ -529,21 +553,7 @@ def main():
     with SB(**sb_kwargs) as sb:
         try:
             do_login(sb)
-            st = {"btn_exists": False, "expires_on": "", "renewals_today": ""}
-            for _try in range(2):
-                sb.open(INFO_URL)
-                # 走代理时页面渲染较慢：轮询等待续期卡片出现，最多约 40 秒
-                for _ in range(20):
-                    time.sleep(2)
-                    dismiss_overlays(sb)
-                    if is_blocked(sb):
-                        raise RuntimeError("进入服务器页时被 VPN/Proxy Blocked 拦截")
-                    st = parse_renewal_state(sb)
-                    if st["btn_exists"] or st["expires_on"]:
-                        break
-                if st["btn_exists"] or st["expires_on"]:
-                    break
-                print(f"⚠️ 第{_try+1}次打开续期页未渲染出卡片（页面文本 {len(page_text(sb))} 字），重载重试")
+            st = reload_renewal_page(sb)
             print(f"📄 续期页文本长度: {len(page_text(sb))}")
             expires, renewals = st["expires_on"], st["renewals_today"]
             print(f"📊 状态: expires={expires} renewals={renewals} next={st['next_renewal']} "
@@ -567,10 +577,7 @@ def main():
                     chunk = min(nap, 600)
                     time.sleep(chunk)
                     nap -= chunk
-                sb.open(INFO_URL)
-                time.sleep(4)
-                dismiss_overlays(sb)
-                st = parse_renewal_state(sb)
+                st = reload_renewal_page(sb)
                 expires, renewals = st["expires_on"], st["renewals_today"]
             # 先过 Turnstile，按钮才会启用
             if st["btn_disabled"]:
@@ -586,14 +593,9 @@ def main():
             last_note = ""
             for round_no in range(1, 13):
                 if round_no > 1:
-                    sb.open(INFO_URL)
-                    for _ in range(15):
-                        time.sleep(2)
-                        dismiss_overlays(sb)
-                        _st = parse_renewal_state(sb)
-                        if _st["btn_exists"] or _st["expires_on"]:
-                            break
-                st = parse_renewal_state(sb)
+                    st = reload_renewal_page(sb)
+                else:
+                    st = parse_renewal_state(sb)
                 old_expires = st["expires_on"]
                 _w = parse_next_renewal_minutes(st.get("next_renewal", ""))
                 if _w is not None and _w > 2:
@@ -603,10 +605,7 @@ def main():
                         chunk = min(nap, 600)
                         time.sleep(chunk)
                         nap -= chunk
-                    sb.open(INFO_URL)
-                    time.sleep(4)
-                    dismiss_overlays(sb)
-                    st = parse_renewal_state(sb)
+                    st = reload_renewal_page(sb)
                     old_expires = st["expires_on"]
                 if st["btn_disabled"]:
                     if not solve_turnstile(sb):
