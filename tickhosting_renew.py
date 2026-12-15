@@ -526,13 +526,17 @@ def reload_renewal_page(sb):
     每轮只续 1 次就退出。轮询 40 秒，落到登录页则重新登录后重试一次。"""
     st = {"btn_exists": False, "expires_on": "", "renewals_today": "",
           "next_renewal": "", "btn_disabled": True, "btn_text": "", "suspended": False}
-    for _try in range(2):
+    for _try in range(8):
         sb.open(INFO_URL)
         for _ in range(20):
             time.sleep(2)
             dismiss_overlays(sb)
             if is_blocked(sb):
-                raise RuntimeError("进入服务器页时被 VPN/Proxy Blocked 拦截")
+                # 自身出口拦截是间歇性的（2026-12-15 冷却后重载被拦，整轮失败）：
+                # 等 60 秒重载重试，不要直接抛错退出
+                print(f"⚠️ 续期页被 VPN/Proxy Blocked 拦截（第{_try+1}次），等 60 秒重试")
+                time.sleep(60)
+                break
             if "/auth/login" in sb.get_current_url():
                 print("⚠️ 会话已过期（落到登录页），重新登录")
                 do_login(sb)
@@ -541,6 +545,8 @@ def reload_renewal_page(sb):
             if st["btn_exists"] or st["expires_on"]:
                 return st
         print(f"⚠️ 第{_try+1}次打开续期页未渲染出卡片（页面文本 {len(page_text(sb))} 字，URL={sb.get_current_url()}），重载重试")
+    if is_blocked(sb):
+        raise RuntimeError("进入服务器页时被 VPN/Proxy Blocked 拦截（重试 8 次仍被拦）")
     return st
 
 
