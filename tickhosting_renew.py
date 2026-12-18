@@ -484,45 +484,78 @@ def fill_by_js(sb, kind, text):
 def do_login(sb):
     if try_cookie_login(sb):
         return
-    sb.open(LOGIN_URL)
-    time.sleep(5)
-    if is_blocked(sb):
-        sb.save_screenshot("blocked.png")
-        raise RuntimeError("站点返回 VPN/Proxy Blocked 拦截页，本轮中止")
-    # 等表单渲染（走代理时首屏可能较慢，最多等 30 秒）
-    for _ in range(15):
-        if sb.execute_script("(function(){ return document.querySelectorAll('input').length; })()") or 0:
-            break
-        time.sleep(2)
-    if not fill_by_js(sb, "email", TICK_EMAIL):
-        sb.save_screenshot("login_email_fail.png")
-        raise RuntimeError("邮箱输入框定位/填写失败（页面结构见截图）")
-    if not fill_by_js(sb, "password", TICK_PASSWORD):
-        sb.save_screenshot("login_pw_fail.png")
-        raise RuntimeError("密码输入框定位/填写失败（页面结构见截图）")
-    time.sleep(1)
-    clicked = sb.execute_script(
-        """
-        (function(){
-          var b = Array.from(document.querySelectorAll('button, input[type="submit"]'))
-            .find(function(x){ return ((x.innerText||x.value||'').trim().toLowerCase() === 'sign in'); });
-          if (b) { b.click(); return true; }
-          return false;
-        })();
-        """
-    )
-    if not clicked:
-        sb.click("button[type='submit']")
-    # 走慢出口时登录请求可能挂几十秒（2026-12-19 01:56 候选1 出口登录卡在
-    # Signing In...，只等 6 秒就误判失败）；轮询等跳转，最长 60 秒。
-    for _ in range(30):
-        time.sleep(2)
+    # 2026-12-19 04:31/04:53 两连败：同一出口 02:00 能登、其余时刻卡登录页，
+    # 截图报错 "This recaptcha instance did not render yet"——提交时 reCAPTCHA
+    # 还没渲染好就被拒。提交前等 reCAPTCHA 就绪，仍卡登录页则整轮重试，
+    # 不要一次失败就整轮报废。
+    last_err = ""
+    for attempt in range(1, 5):
+        sb.open(LOGIN_URL)
+        time.sleep(5)
+        if is_blocked(sb):
+            sb.save_screenshot("blocked.png")
+            last_err = "站点返回 VPN/Proxy Blocked 拦截页"
+            print(f"⚠️ 登录第{attempt}次被拦截，30 秒后重试")
+            time.sleep(30)
+            continue
+        # 等表单渲染（走代理时首屏可能较慢，最多等 30 秒）
+        for _ in range(15):
+            if sb.execute_script("(function(){ return document.querySelectorAll('input').length; })()") or 0:
+                break
+            time.sleep(2)
+        if not fill_by_js(sb, "email", TICK_EMAIL):
+            sb.save_screenshot("login_email_fail.png")
+            raise RuntimeError("邮箱输入框定位/填写失败（页面结构见截图）")
+        if not fill_by_js(sb, "password", TICK_PASSWORD):
+            sb.save_screenshot("login_pw_fail.png")
+            raise RuntimeError("密码输入框定位/填写失败（页面结构见截图）")
+        # 等 reCAPTCHA 渲染就绪再提交（最多 40 秒；页面无 reCAPTCHA 时
+        # grecaptcha 不存在则不等，避免无谓拖延）
+        for _ in range(20):
+            ready = sb.execute_script(
+                "(function(){"
+                " if (!window.grecaptcha) return 'none';"
+                " var f = document.querySelector('iframe[src*=\"recaptcha\"]');"
+                " var t = document.querySelector('textarea[name=\"g-recaptcha-response\"]');"
+                " return (f || t) ? 'ready' : 'waiting';"
+                "})()"
+            )
+            if ready != "waiting":
+                break
+            time.sleep(2)
+        else:
+            print("⚠️ reCAPTCHA 40 秒未渲染，仍尝试提交")
+        time.sleep(1)
+        clicked = sb.execute_script(
+            """
+            (function(){
+              var b = Array.from(document.querySelectorAll('button, input[type="submit"]'))
+                .find(function(x){ return ((x.innerText||x.value||'').trim().toLowerCase() === 'sign in'); });
+              if (b) { b.click(); return true; }
+              return false;
+            })();
+            """
+        )
+        if not clicked:
+            sb.click("button[type='submit']")
+        # 走慢出口时登录请求可能挂几十秒（2026-12-19 01:56 候选1 出口登录卡在
+        # Signing In...，只等 6 秒就误判失败）；轮询等跳转，最长 60 秒。
+        for _ in range(30):
+            time.sleep(2)
+            if "/auth/login" not in sb.get_current_url():
+                break
         if "/auth/login" not in sb.get_current_url():
-            break
-    if "/auth/login" in sb.get_current_url():
+            print(f"✅ 登录成功（第{attempt}次）: {sb.get_current_url()}")
+            return
         sb.save_screenshot("login_fail.png")
-        raise RuntimeError(f"登录后仍停留在登录页，当前 URL: {sb.get_current_url()}")
-    print(f"✅ 登录成功: {sb.get_current_url()}")
+        banner = sb.execute_script(
+            "(function(){ var e = document.body ? document.body.innerText : '';"
+            " var m = e.match(/ERROR[^\\n]*/); return m ? m[0].slice(0, 120) : ''; })()"
+        ) or ""
+        last_err = f"登录后仍停留在登录页 {banner}".strip()
+        print(f"⚠️ 登录第{attempt}次失败: {last_err}，15 秒后重试")
+        time.sleep(15)
+    raise RuntimeError(f"登录重试 4 次仍失败: {last_err}，当前 URL: {sb.get_current_url()}")
 
 
 def reload_renewal_page(sb):
