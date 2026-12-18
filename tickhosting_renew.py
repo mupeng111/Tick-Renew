@@ -513,7 +513,12 @@ def do_login(sb):
     )
     if not clicked:
         sb.click("button[type='submit']")
-    time.sleep(6)
+    # 走慢出口时登录请求可能挂几十秒（2026-12-19 01:56 候选1 出口登录卡在
+    # Signing In...，只等 6 秒就误判失败）；轮询等跳转，最长 60 秒。
+    for _ in range(30):
+        time.sleep(2)
+        if "/auth/login" not in sb.get_current_url():
+            break
     if "/auth/login" in sb.get_current_url():
         sb.save_screenshot("login_fail.png")
         raise RuntimeError(f"登录后仍停留在登录页，当前 URL: {sb.get_current_url()}")
